@@ -47,6 +47,32 @@ export interface Todo {
   dueDate?: string;
 }
 
+export interface StudySession {
+  id: string;
+  subjectId: string;
+  subjectName: string;
+  note?: string;
+  startedAt: string;
+  endedAt: string;
+  durationSeconds: number;
+}
+
+export interface DailyStudyLog {
+  date: string;
+  totalSeconds: number;
+  bySubject: Record<string, number>;
+  sessions: StudySession[];
+}
+
+export interface ActiveStudyTimer {
+  running: boolean;
+  subjectId: string;
+  subjectName: string;
+  note?: string;
+  startedAt: string;
+  date: string;
+}
+
 export interface Profile {
   id: string;
   name: string;
@@ -59,6 +85,8 @@ export interface Profile {
   todos?: Todo[];
   plannerDays?: Record<string, "holiday" | "festival">;
   weeklyGoal?: number;
+  studyLogs?: Record<string, DailyStudyLog>;
+  activeTimer?: ActiveStudyTimer | null;
   needsSyllabusConfirmation?: boolean;
   v5NoticeNeeded?: boolean;
   v6PreResourceNoticeNeeded?: boolean;
@@ -95,6 +123,47 @@ export function defaultSyllabus(gradeOrExam: number | string): Record<string, st
 
 function emptyState(): AppState {
   return { schemaVersion: 1, activeProfileId: null, lastBackupAt: null, profiles: [] };
+}
+
+/** Flush any running study timer segment into the profile's daily studyLogs. */
+function flushTimerIntoLogs(p: Profile, endIso: string): Record<string, DailyStudyLog> {
+  const logs = { ...(p.studyLogs ?? {}) };
+  const active = p.activeTimer;
+  if (!active || !active.running) return logs;
+
+  const startMs = Date.parse(active.startedAt);
+  const endMs = Date.parse(endIso);
+  const elapsed = Number.isFinite(startMs) && Number.isFinite(endMs)
+    ? Math.max(0, Math.floor((endMs - startMs) / 1000))
+    : 0;
+  if (elapsed <= 0) return logs;
+
+  // Attribute to today's date (or active.date if same day; cap single segment at 16h)
+  const capped = Math.min(elapsed, 16 * 3600);
+  const dateKey = todayString();
+  const existing = logs[dateKey];
+  const dayLog: DailyStudyLog = existing
+    ? {
+        ...existing,
+        bySubject: { ...existing.bySubject },
+        sessions: [...existing.sessions],
+      }
+    : { date: dateKey, totalSeconds: 0, bySubject: {}, sessions: [] };
+
+  dayLog.totalSeconds += capped;
+  dayLog.bySubject[active.subjectId] = (dayLog.bySubject[active.subjectId] ?? 0) + capped;
+  dayLog.sessions.unshift({
+    id: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    subjectId: active.subjectId,
+    subjectName: active.subjectName,
+    note: active.note,
+    startedAt: active.startedAt,
+    endedAt: endIso,
+    durationSeconds: capped,
+  });
+  dayLog.sessions = dayLog.sessions.slice(0, 100);
+  logs[dateKey] = dayLog;
+  return logs;
 }
 
 /* ---------- migrations (archived, never deleted) ---------- */
@@ -224,6 +293,11 @@ export interface Store {
   deleteTodo: (id: string) => void;
   clearDoneTodos: () => void;
   setPlannerDay: (date: string, type: "holiday" | "festival" | null) => void;
+  startStudyTimer: (subjectId: string, subjectName: string, note?: string) => void;
+  pauseStudyTimer: () => void;
+  switchStudySubject: (subjectId: string, subjectName: string, note?: string) => void;
+  logManualStudySession: (subjectId: string, subjectName: string, minutes: number, note?: string) => void;
+  resetTodayStudyTimer: () => void;
   backfill: (subjectId: string, chapterIds: string[], done: boolean) => void;
   backfillState: (subjectId: string, chapterIds: string[], state: StageState) => void;
   dismissNotice: (key: "v5NoticeNeeded" | "v6PreResourceNoticeNeeded" | "needsSyllabusConfirmation") => void;
@@ -444,6 +518,130 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         if (type) plannerDays[date] = type;
         else delete plannerDays[date];
         const updated = { ...profile, plannerDays };
+        commit({
+          ...state,
+          profiles: state.profiles.map((p) => (p.id === profile.id ? updated : p)),
+        });
+      },
+
+      startStudyTimer: (subjectId, subjectName, note) => {
+        if (!profile) return;
+        const nowIso = new Date().toISOString();
+        const today = todayString();
+        const cleanNote = note?.trim().slice(0, 80) || undefined;
+        // If already running, flush current segment first so no time is lost
+        const flushedLogs = flushTimerIntoLogs(profile, nowIso);
+        const updated: Profile = {
+          ...profile,
+          studyLogs: flushedLogs,
+          activeTimer: {
+            running: true,
+            subjectId,
+            subjectName,
+            note: cleanNote,
+            startedAt: nowIso,
+            date: today,
+          },
+        };
+        touchStreak(updated);
+        commit({
+          ...state,
+          profiles: state.profiles.map((p) => (p.id === profile.id ? updated : p)),
+        });
+      },
+
+      pauseStudyTimer: () => {
+        if (!profile || !profile.activeTimer?.running) return;
+        const nowIso = new Date().toISOString();
+        const flushedLogs = flushTimerIntoLogs(profile, nowIso);
+        const updated: Profile = {
+          ...profile,
+          studyLogs: flushedLogs,
+          activeTimer: null,
+        };
+        touchStreak(updated);
+        commit({
+          ...state,
+          profiles: state.profiles.map((p) => (p.id === profile.id ? updated : p)),
+        });
+      },
+
+      switchStudySubject: (subjectId, subjectName, note) => {
+        if (!profile) return;
+        const nowIso = new Date().toISOString();
+        const today = todayString();
+        const cleanNote = note?.trim().slice(0, 80) || undefined;
+        const flushedLogs = flushTimerIntoLogs(profile, nowIso);
+        const wasRunning = Boolean(profile.activeTimer?.running);
+        const updated: Profile = {
+          ...profile,
+          studyLogs: flushedLogs,
+          activeTimer: wasRunning
+            ? {
+                running: true,
+                subjectId,
+                subjectName,
+                note: cleanNote,
+                startedAt: nowIso,
+                date: today,
+              }
+            : null,
+        };
+        if (wasRunning) touchStreak(updated);
+        commit({
+          ...state,
+          profiles: state.profiles.map((p) => (p.id === profile.id ? updated : p)),
+        });
+      },
+
+      logManualStudySession: (subjectId, subjectName, minutes, note) => {
+        if (!profile) return;
+        const mins = Math.min(720, Math.max(1, Math.round(minutes)));
+        const secs = mins * 60;
+        const endedAt = new Date();
+        const startedAt = new Date(endedAt.getTime() - secs * 1000);
+        const today = todayString();
+        const logs = { ...(profile.studyLogs ?? {}) };
+        const dayLog: DailyStudyLog = logs[today]
+          ? {
+              ...logs[today],
+              bySubject: { ...logs[today].bySubject },
+              sessions: [...logs[today].sessions],
+            }
+          : { date: today, totalSeconds: 0, bySubject: {}, sessions: [] };
+
+        dayLog.totalSeconds += secs;
+        dayLog.bySubject[subjectId] = (dayLog.bySubject[subjectId] ?? 0) + secs;
+        dayLog.sessions.unshift({
+          id: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          subjectId,
+          subjectName,
+          note: note?.trim().slice(0, 80) || undefined,
+          startedAt: startedAt.toISOString(),
+          endedAt: endedAt.toISOString(),
+          durationSeconds: secs,
+        });
+        dayLog.sessions = dayLog.sessions.slice(0, 100);
+        logs[today] = dayLog;
+
+        const updated: Profile = { ...profile, studyLogs: logs };
+        touchStreak(updated);
+        commit({
+          ...state,
+          profiles: state.profiles.map((p) => (p.id === profile.id ? updated : p)),
+        });
+      },
+
+      resetTodayStudyTimer: () => {
+        if (!profile) return;
+        const today = todayString();
+        const logs = { ...(profile.studyLogs ?? {}) };
+        delete logs[today];
+        const updated: Profile = {
+          ...profile,
+          studyLogs: logs,
+          activeTimer: null,
+        };
         commit({
           ...state,
           profiles: state.profiles.map((p) => (p.id === profile.id ? updated : p)),

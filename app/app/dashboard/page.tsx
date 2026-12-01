@@ -15,6 +15,7 @@ import { Card, CircleChart, EmptyNotice, PrimaryButton, SpotCard, StatusTag } fr
 import { getDailyQuote } from "../../../lib/quotes";
 import ThemeSwitcher from "../../../components/theme-switcher";
 import FounderBadge from "../../../components/dev/FounderBadge";
+import StudyTimerAndFriends from "../../../components/study-timer-friends";
 
 export default function DashboardPage() {
   const store = useTracker();
@@ -181,6 +182,11 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+      </Reveal>
+
+      {/* Whole-Day Study Timer & Friends */}
+      <Reveal delay={0.04}>
+        <StudyTimerAndFriends />
       </Reveal>
 
       {/* Subjects */}

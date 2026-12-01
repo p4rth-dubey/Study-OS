@@ -255,7 +255,7 @@ test("Developer mode strictly permits only configured developer emails and block
   assert.strictEqual(isAuthorizedDeveloperEmail("anshgamerz1212@gmail.com"), true, "Ansh developer email must be authorized");
   assert.strictEqual(isAuthorizedDeveloperEmail("ANSHGAMERZ1212@GMAIL.COM"), true, "Case-insensitive Ansh developer email");
   assert.strictEqual(isAuthorizedDeveloperEmail("atharvaagale71@gmail.com"), true, "Atharva developer email must be authorized");
-  assert.strictEqual(isAuthorizedDeveloperEmail("ATHARVAGALE71@GMAIL.COM"), true, "Case-insensitive Atharva developer email");
+  assert.strictEqual(isAuthorizedDeveloperEmail("ATHARVAAGALE71@GMAIL.COM"), true, "Case-insensitive Atharva developer email");
   assert.strictEqual(isAuthorizedDeveloperEmail("student@gmail.com"), false, "Student email must be rejected");
   assert.strictEqual(isAuthorizedDeveloperEmail("other@school.edu"), false, "Unauthorized email must be rejected");
   assert.strictEqual(isAuthorizedDeveloperEmail(""), false, "Empty email must be rejected");
@@ -263,6 +263,47 @@ test("Developer mode strictly permits only configured developer emails and block
 
   const session = await verifyDeveloperAccess();
   assert.strictEqual(session.authorized, false, "Anonymous/unauthenticated context must be denied developer access");
+});
+
+import {
+  formatDurationClock,
+  formatDurationCompact,
+  getLiveElapsedSeconds,
+  getTodayStudySummary,
+} from "../lib/study-timer.ts";
+
+// 9. Whole-Day Study Timer Calculations
+test("Whole-day study timer accurately formats and aggregates daily subject time", () => {
+  assert.strictEqual(formatDurationClock(3665), "01:01:05");
+  assert.strictEqual(formatDurationCompact(3665), "1h 1m");
+  assert.strictEqual(formatDurationCompact(45 * 60), "45m");
+  assert.strictEqual(formatDurationCompact(0), "0m");
+
+  const startMs = Date.parse("2026-12-01T10:00:00.000Z");
+  const nowMs = Date.parse("2026-12-01T10:25:30.000Z"); // +1530s
+  const mockProfile = {
+    studyLogs: {
+      "2026-12-01": {
+        date: "2026-12-01",
+        totalSeconds: 1800,
+        bySubject: { maths: 1200, science: 600 },
+        sessions: [],
+      },
+    },
+    activeTimer: {
+      running: true,
+      subjectId: "maths",
+      subjectName: "Mathematics",
+      startedAt: new Date(startMs).toISOString(),
+      date: "2026-12-01",
+    },
+  };
+
+  assert.strictEqual(getLiveElapsedSeconds(mockProfile.activeTimer, nowMs), 1530);
+  const summary = getTodayStudySummary(mockProfile, "2026-12-01", nowMs);
+  assert.strictEqual(summary.totalSeconds, 3330, "Total seconds should combine stored + live elapsed");
+  assert.strictEqual(summary.bySubject.maths, 2730, "Active subject should include live elapsed");
+  assert.strictEqual(summary.bySubject.science, 600, "Other subjects should retain stored seconds");
 });
 
 console.log(`\n==== Test Results: ${passed} passed, ${failed} failed ====`);
