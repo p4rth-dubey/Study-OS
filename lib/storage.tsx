@@ -71,6 +71,8 @@ export interface ActiveStudyTimer {
   note?: string;
   startedAt: string;
   date: string;
+  focusLock?: boolean;
+  distractions?: number;
 }
 
 export interface Profile {
@@ -293,9 +295,10 @@ export interface Store {
   deleteTodo: (id: string) => void;
   clearDoneTodos: () => void;
   setPlannerDay: (date: string, type: "holiday" | "festival" | null) => void;
-  startStudyTimer: (subjectId: string, subjectName: string, note?: string) => void;
+  startStudyTimer: (subjectId: string, subjectName: string, note?: string, focusLock?: boolean) => void;
   pauseStudyTimer: () => void;
   switchStudySubject: (subjectId: string, subjectName: string, note?: string) => void;
+  incrementFocusDistraction: () => void;
   logManualStudySession: (subjectId: string, subjectName: string, minutes: number, note?: string) => void;
   resetTodayStudyTimer: () => void;
   backfill: (subjectId: string, chapterIds: string[], done: boolean) => void;
@@ -524,7 +527,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         });
       },
 
-      startStudyTimer: (subjectId, subjectName, note) => {
+      startStudyTimer: (subjectId, subjectName, note, focusLock = true) => {
         if (!profile) return;
         const nowIso = new Date().toISOString();
         const today = todayString();
@@ -541,6 +544,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
             note: cleanNote,
             startedAt: nowIso,
             date: today,
+            focusLock,
+            distractions: profile.activeTimer?.distractions ?? 0,
           },
         };
         touchStreak(updated);
@@ -584,10 +589,27 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
                 note: cleanNote,
                 startedAt: nowIso,
                 date: today,
+                focusLock: profile.activeTimer?.focusLock ?? true,
+                distractions: profile.activeTimer?.distractions ?? 0,
               }
             : null,
         };
         if (wasRunning) touchStreak(updated);
+        commit({
+          ...state,
+          profiles: state.profiles.map((p) => (p.id === profile.id ? updated : p)),
+        });
+      },
+
+      incrementFocusDistraction: () => {
+        if (!profile || !profile.activeTimer?.running) return;
+        const updated: Profile = {
+          ...profile,
+          activeTimer: {
+            ...profile.activeTimer,
+            distractions: (profile.activeTimer.distractions ?? 0) + 1,
+          },
+        };
         commit({
           ...state,
           profiles: state.profiles.map((p) => (p.id === profile.id ? updated : p)),

@@ -15,6 +15,7 @@ import { StageDot } from "../../components/tracker-ui";
 import ProfileSwitcher from "../../components/profile-switcher";
 import { tapStage } from "../../lib/celebrate";
 import { BrandMark } from "../../components/site-header";
+import FocusLockOverlay from "../../components/focus-lock-overlay";
 
 const TABS = [
   { href: "/app/dashboard", label: "Home", icon: "M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8v-10h-8v10zm0-18v6h8V3h-8z" },
@@ -109,6 +110,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-dvh">
+      <FocusLockOverlay />
       {/* Desktop rail */}
       {showNav && (
         <aside className="fixed inset-y-0 left-0 z-50 hidden w-60 flex-col border-r border-white/[0.07] bg-[#0c0c0c] p-4 lg:flex">

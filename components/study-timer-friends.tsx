@@ -14,6 +14,7 @@ import {
   getTodayStudySummary,
 } from "../lib/study-timer";
 import { Card, SpotCard } from "./tracker-ui";
+import { EduYouTubeModal } from "./focus-lock-overlay";
 
 interface FriendStudyRecord {
   email: string;
@@ -59,6 +60,8 @@ export default function StudyTimerAndFriends() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [showManual, setShowManual] = useState(false);
   const [manualMins, setManualMins] = useState("30");
+  const [focusLockEnabled, setFocusLockEnabled] = useState(true);
+  const [eduYtOpen, setEduYtOpen] = useState(false);
 
   // Friends state
   const [friendEmail, setFriendEmail] = useState("");
@@ -179,11 +182,27 @@ export default function StudyTimerAndFriends() {
     subjects.find((s) => s.id === selectedSubjectId) ??
     subjects[0] ?? { id: "general", name: "General Study" };
 
-  const handleStartOrPause = () => {
+  const handleStartOrPause = async () => {
     if (isRunning) {
       store.pauseStudyTimer();
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        }
+      } catch {
+        // Ignore
+      }
     } else {
-      store.startStudyTimer(selectedSubject.id, selectedSubject.name, topicNote);
+      if (focusLockEnabled) {
+        try {
+          if (!document.fullscreenElement) {
+            await document.documentElement.requestFullscreen();
+          }
+        } catch {
+          // Browser/PWA may block fullscreen on some platforms
+        }
+      }
+      store.startStudyTimer(selectedSubject.id, selectedSubject.name, topicNote, focusLockEnabled);
     }
   };
 
@@ -279,7 +298,14 @@ export default function StudyTimerAndFriends() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setEduYtOpen(true)}
+              className="rounded-full bg-[#ef4444]/15 px-3 py-1.5 text-[11.5px] font-semibold text-[#fca5a5] ring-1 ring-[#ef4444]/30 hover:bg-[#ef4444]/25"
+            >
+              📺 Edu YouTube
+            </button>
             <button
               type="button"
               onClick={() => setShowManual((v) => !v)}
@@ -326,17 +352,30 @@ export default function StudyTimerAndFriends() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleStartOrPause}
-            className={`inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-full px-6 text-[14px] font-semibold transition-all active:scale-[0.97] ${
-              isRunning
-                ? "bg-[#f59e0b] text-black hover:bg-[#fbbf24]"
-                : "bg-white text-black hover:bg-white/90"
-            }`}
-          >
-            {isRunning ? "⏸ Pause Timer" : "▶ Start Studying"}
-          </button>
+          <div className="flex flex-col items-stretch gap-2 sm:items-end">
+            <button
+              type="button"
+              onClick={handleStartOrPause}
+              className={`inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-full px-6 text-[14px] font-semibold transition-all active:scale-[0.97] ${
+                isRunning
+                  ? "bg-[#f59e0b] text-black hover:bg-[#fbbf24]"
+                  : "bg-white text-black hover:bg-white/90"
+              }`}
+            >
+              {isRunning ? "⏸ Stop Timer & Unlock" : "▶ Start Studying"}
+            </button>
+            {!isRunning && (
+              <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 text-[11.5px] text-[#aaa] select-none">
+                <input
+                  type="checkbox"
+                  checked={focusLockEnabled}
+                  onChange={(e) => setFocusLockEnabled(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[#a855f7]"
+                />
+                <span>🔒 Strict Focus Lock + Edu YT only</span>
+              </label>
+            )}
+          </div>
         </div>
 
         {/* Manual Time Logger */}
@@ -668,6 +707,7 @@ export default function StudyTimerAndFriends() {
           </p>
         )}
       </Card>
+      <EduYouTubeModal open={eduYtOpen} onClose={() => setEduYtOpen(false)} />
     </div>
   );
 }

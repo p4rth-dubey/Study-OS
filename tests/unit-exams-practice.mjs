@@ -306,5 +306,24 @@ test("Whole-day study timer accurately formats and aggregates daily subject time
   assert.strictEqual(summary.bySubject.science, 600, "Other subjects should retain stored seconds");
 });
 
+import {
+  EDU_YOUTUBE_CHANNELS,
+  getEmbedUrlForChannel,
+  isApprovedEduChannelId,
+} from "../lib/edu-youtube.ts";
+
+// 10. Focus Lock Educational YouTube Whitelist
+test("Focus lock restricts YouTube playback to approved educational channels", () => {
+  assert(EDU_YOUTUBE_CHANNELS.length >= 6, "Expected curated educational YouTube channels");
+  for (const ch of EDU_YOUTUBE_CHANNELS) {
+    assert(ch.channelId.startsWith("UC"), `Channel ${ch.name} must have valid UC channel ID`);
+    assert(ch.uploadsPlaylistId.startsWith("UU"), `Channel ${ch.name} must have valid UU uploads playlist ID`);
+    const url = getEmbedUrlForChannel(ch);
+    assert(url.startsWith("https://www.youtube-nocookie.com/embed/videoseries?list=UU"), "Must use nocookie embed URL");
+  }
+  assert.strictEqual(isApprovedEduChannelId("pw-foundation"), true);
+  assert.strictEqual(isApprovedEduChannelId("random-gaming-channel"), false);
+});
+
 console.log(`\n==== Test Results: ${passed} passed, ${failed} failed ====`);
 if (failed > 0) process.exit(1);
